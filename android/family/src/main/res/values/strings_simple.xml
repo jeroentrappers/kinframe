@@ -50,10 +50,27 @@
     </plurals>
     <string name="compose_circle">Only %1$s</string>
     <string name="compose_change">Change</string>
-    <string name="compose_frame_only">Only this frame, not the family</string>
+    <!-- Frames only, one: the destination row's name (%1$s is the frame's name) and the line under it. -->
+    <string name="compose_only_frame">Only %1$s</string>
+    <string name="compose_frame_only">Sent to this frame only, not shared with the family.</string>
+    <!-- Frames only, several. -->
+    <plurals name="compose_only_frames">
+        <item quantity="one">Only %1$d frame</item>
+        <item quantity="other">Only %1$d frames</item>
+    </plurals>
+    <string name="compose_frames_only">Sent to these frames only, not shared in a family.</string>
+    <!-- After the family line: the frames ticked besides the families (%1$s is the frame's name). -->
+    <string name="compose_and_frame">and %1$s</string>
+    <plurals name="compose_and_frames">
+        <item quantity="one">and %1$d other frame</item>
+        <item quantity="other">and %1$d other frames</item>
+    </plurals>
     <string name="compose_sheet_title">Share with</string>
     <string name="compose_sheet_who">Who in %1$s</string>
     <string name="compose_sheet_everyone">Everyone</string>
+    <string name="compose_sheet_frames">Frames</string>
+    <!-- A frame that already gets the photo through a ticked family; %1$s is the family's name. -->
+    <string name="compose_sheet_via">via %1$s</string>
     <string name="compose_choose_photos">Choose the photos to share</string>
 
     <!-- Frames -->
