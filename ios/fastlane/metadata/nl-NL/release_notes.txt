@@ -1,2 +1,1 @@
-- Inzoomen en verschuiven: tik op het liggende of staande voorbeeld van een foto om in te zoomen en precies te kiezen wat het kader toont, apart voor liggende en staande kaders.
-- Op de Mac opent een melding van een fotobron nu Mijn fotobronnen.
+- Een familie starten kan nu vanuit Instellingen, ook als je al in een familie zit: bijvoorbeeld voor de familie van je partner.

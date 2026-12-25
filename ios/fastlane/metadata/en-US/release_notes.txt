@@ -1,2 +1,1 @@
-- Zoom and position: tap the landscape or portrait preview of a photo to zoom in and choose exactly what the frame shows, separately for landscape and portrait frames.
-- On the Mac, a photo source notification now opens My photo sources.
+- Start a family from Settings, also when you're already in one: for your partner's side of the family, for example.
