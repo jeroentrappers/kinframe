@@ -68,6 +68,16 @@ export function framesOf(subs: Subscription[]): FamilyFrame[] {
 }
 
 
+/**
+ * The composer's Frames section (simple-app.md §3.2): the first of the families ticked with *Everyone* as the
+ * audience that this frame shows (an active subscription). The frame gets the post through that family, so it is not
+ * a direct recipient. `null` when it shows none of them.
+ */
+export function viaFamily(subs: Pick<Subscription, 'status' | 'feed'>[] | undefined, everyone: string[]): string | null {
+	const shown = new Set((subs ?? []).filter((s) => s.status === 'active').map((s) => s.feed.id));
+	return everyone.find((id) => shown.has(id)) ?? null;
+}
+
 /** Where someone without a family and without a frame only gets the getting-started choices (spec §8). */
 const GATED = /^\/(home|family|frames(?!\/add)|send|chats)(\/|$)/;
 

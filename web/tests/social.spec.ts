@@ -320,7 +320,13 @@ test('sending: readers can’t post, a circle as the audience, and a prompt answ
 	const sheet = page.getByRole('dialog', { name: 'Share with' });
 	await expect(sheet.getByTestId('family-option')).toHaveCount(1);
 	await expect(sheet.getByRole('checkbox', { name: /Janssens/ })).toHaveCount(0);
+	// Oma's frame shows Peeters: with everyone it comes via the family; with a circle it is an ordinary checkbox.
+	const omaBox = sheet.getByRole('checkbox', { name: /Oma’s frame/ });
+	await expect(omaBox).toBeChecked();
+	await expect(omaBox).toBeDisabled();
 	await sheet.getByTestId('audience').selectOption({ label: 'The cousins' });
+	await expect(omaBox).toBeEnabled();
+	await expect(omaBox).not.toBeChecked();
 	await sheet.getByRole('button', { name: 'Done' }).click();
 	await expect(dest).toHaveText('Peeters · only The cousins');
 	await page.getByTestId('file-input').setInputFiles([{ name: 'view.png', mimeType: 'image/png', buffer: await gradientPng(320, 240, 30) }]);
