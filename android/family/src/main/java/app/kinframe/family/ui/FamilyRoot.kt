@@ -769,6 +769,8 @@ private fun Screen(
                 simpleView = prefs.simpleView.collectAsStateWithLifecycle().value,
                 onSimpleView = prefs::setSimpleView,
                 onSentHistory = { nav.push(Route.History) },
+                // Getting started shows at a tab's root only: back to it, then its name step.
+                onStartFamily = { nav.selectTab(nav.tab); family.start() },
             )
         }
         is Route.AccountSettings -> {

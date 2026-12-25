@@ -184,6 +184,19 @@ test('the family profile: counts, Photos with Only mine, People, Frames and the 
 	await expect(page).toHaveURL(new RegExp(`/settings\\?family=${feed.id}$`));
 });
 
+test('in one family already: Settings starts another family', async ({ page }) => {
+	const { st, feed } = feedState();
+	await signIn(page, st);
+	// One family: no family list, so "Start a family" is under the gear, in the App settings (simple-app.md §3.4).
+	await page.goto(`/settings?family=${feed.id}`);
+	await page.getByRole('button', { name: /Start a family/ }).click();
+	await page.getByLabel('Name of the family').fill('Janssens family');
+	await page.getByRole('button', { name: 'Start the family' }).click();
+	await expect(page.getByRole('heading', { name: 'Add Oma’s frame now?' })).toBeVisible();
+	expect(st.calls.find((c) => c.method === 'POST' && c.path === '/v1/feeds')?.body).toMatchObject({ name: 'Janssens family' });
+	expect(st.feeds.map((f) => f.name)).toEqual(expect.arrayContaining(['Peeters kids', 'Janssens family']));
+});
+
 test('Add a frame: one of my frames shows the family at once, with the last 50 posts', async ({ page }) => {
 	const { st, feed } = feedState();
 	const kitchen = makeFrame({ name: 'Kitchen', role: 'owner' });

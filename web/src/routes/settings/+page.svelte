@@ -21,7 +21,7 @@
 	import ChoiceGroup from '$components/leaving/ChoiceGroup.svelte';
 	import OtherServers from '$components/remote/OtherServers.svelte';
 	import { crashReportsEnabled, setCrashReportsEnabled } from '$lib/crash';
-	import { familyHref, view } from '$lib/family.svelte';
+	import { familyHref, startFlow, view } from '$lib/family.svelte';
 	import { feeds } from '$lib/feeds.svelte';
 	import { canInviteToFeed, canPostToFeed, isFeedAdmin } from '$lib/feeds';
 	import FeedCover from '$components/feed/FeedCover.svelte';
@@ -313,6 +313,15 @@
 			</a>
 		{/if}
 
+		<!-- Another family, whatever the person is in already (simple-app.md §3.4) -->
+		<button type="button" class="card card-pad row between shop-link start-family" onclick={() => startFlow.begin('name')}>
+			<span>
+				<span class="s-label">{t('start.start')}</span>
+				<span class="hint">{t('start.startBody')}</span>
+			</span>
+			<Icon name="plus" size={20} />
+		</button>
+
 		<!-- Leaving and other servers (README §5.21, §5.22) -->
 		{#if discovery.leaving}
 			<a class="card card-pad row between shop-link" href="/settings/memories">
@@ -521,6 +530,12 @@
 	.shop-link {
 		color: inherit;
 		text-decoration: none;
+	}
+	.start-family {
+		width: 100%;
+		font: inherit;
+		text-align: start;
+		cursor: pointer;
 	}
 	.shop-link > span {
 		display: flex;

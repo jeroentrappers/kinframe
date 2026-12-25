@@ -126,7 +126,9 @@ The family as a profile.
   - *This family*: name and cover, circles, birthdays, more ways to add photos (photo sources, email, Telegram for the
     family), who can invite and approvals, leave or delete the family.
   - *App*: accounts and servers, notifications, privacy (crash reports), simple view (§6), sent history (the old
-    History screen, kept for detail), about.
+    History screen, kept for detail), **Start a family**, about. Start a family is here for everyone, so someone in
+    one family (who never sees the family list and its button) can start another one; it opens the same flow as
+    getting started (§8), from the name step.
 
 ## 4. Wording (en; nl follows the same meaning)
 
