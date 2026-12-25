@@ -321,6 +321,11 @@ private struct FamilySettingsList: View {
                 NavigationLink(value: AppSettingsRoute(account: app.accountId)) {
                     row(L("simple.settings.account"), L("simple.settings.accountHint"), "person.crop.circle")
                 }
+                // Another family, also with one family already: the family list's button is not shown then.
+                Button { accounts.startSheet = .start } label: {
+                    row(L("simple.start.family"), L("simple.start.familyBody"), "plus")
+                }
+                .foregroundStyle(Palette.text)
             } header: {
                 Text(L("simple.settings.app"))
             } footer: {

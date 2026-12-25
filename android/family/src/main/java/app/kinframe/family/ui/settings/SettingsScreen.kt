@@ -95,6 +95,8 @@ fun SettingsScreen(
     onSimpleView: (Boolean) -> Unit = {},
     /** Settings › Sent history; null hides it. */
     onSentHistory: (() -> Unit)? = null,
+    /** "Start a family", also for someone in a family already (docs/spec/simple-app.md §3.4); null hides it. */
+    onStartFamily: (() -> Unit)? = null,
 ) {
     val c = Kin.colors
     val context = LocalContext.current
@@ -106,10 +108,12 @@ fun SettingsScreen(
         family?.invoke()
         if (family != null) Text(stringResource(R.string.settings_app), style = Kin.type.headline, color = c.ink, modifier = Modifier.padding(top = 8.dp).semantics { heading() })
 
-        if (simpleView != null || onSentHistory != null) {
+        if (simpleView != null || onSentHistory != null || onStartFamily != null) {
             Surface(Modifier.fillMaxWidth()) {
                 if (simpleView != null) SwitchRow(stringResource(R.string.settings_simple_view), simpleView, onSimpleView, hint = stringResource(R.string.settings_simple_view_hint))
                 if (onSentHistory != null) app.kinframe.family.ui.family.SettingsLink(stringResource(R.string.settings_sent_history), KinIcons.History, onSentHistory)
+                if (onStartFamily != null) app.kinframe.family.ui.family.SettingsLink(stringResource(R.string.start_family), KinIcons.Plus, onStartFamily,
+                    hint = stringResource(R.string.start_family_body))
             }
         }
 
