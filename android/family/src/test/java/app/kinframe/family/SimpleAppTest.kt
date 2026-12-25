@@ -245,17 +245,17 @@ class SimpleAppTest {
         assertEquals(setOf("fd1", "fd2"), vm.state.value.destinationFamilies.map { it.id }.toSet())
         assertNull("several: no single family", vm.state.value.destinationFamily)
         vm.toggleFamily("fd1"); vm.toggleFamily("fd2")
-        assertEquals("one stays ticked", listOf("fd2"), vm.state.value.destinationFamilies.map { it.id })
+        assertEquals("the last recipient stays ticked", listOf("fd2"), vm.state.value.destinationFamilies.map { it.id })
         vm.preselectFeed("fd2")
         s = vm.state.value
         assertEquals("fd2", s.destinationFamily?.id)
         assertTrue("another family's circle doesn't come along", s.audience.isEmpty())
-        // From a frame's screen: that frame only, nothing to change.
+        // From a frame's screen: that frame only; families and other frames can still be added.
         vm.preselectFrame("f1")
         s = vm.state.value
         assertTrue(s.frameOnly)
         assertNull(s.destinationFamily)
-        assertFalse(canChangeDestination(s))
+        assertTrue(canChangeDestination(s))
         assertTrue(s.selectedFeeds.isEmpty())
     }
 

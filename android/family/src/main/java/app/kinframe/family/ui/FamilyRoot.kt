@@ -699,8 +699,9 @@ private fun Screen(
             }
             if (changing) DestinationSheet(s,
                 onFamily = composer::toggleFamily,
-                onCircle = { id, circle -> composer.setAudience(id, circle); changing = false },
-                onDismiss = { changing = false })
+                onCircle = composer::setAudience,
+                onDismiss = { changing = false },
+                onFrame = composer::toggleDestinationFrame)
         }
         Route.History -> {
             val s by history.state.collectAsStateWithLifecycle()

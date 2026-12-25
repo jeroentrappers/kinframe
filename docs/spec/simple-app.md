@@ -74,11 +74,21 @@ Photos (picker first, as today), caption, trim/fit/focal tools as today. One des
 - "Change" opens a sheet with the person's families as checkboxes (several can be ticked: one post to several
   families, which the server already supports as one send to several feeds), and per family its circles (existing
   circles) as an alternative to the whole family. The row then reads e.g. "3 families · 9 frames".
-  Picking individual frames is **not** offered here.
+- Below the families, the same sheet has a **Frames** section: every frame the person may send to (`send`
+  permission), as checkboxes (decision 2026-12-25, replacing "picking individual frames is not offered here").
+  - A frame that shows a ticked family (an active subscription, and the family ticked as *Everyone*) is shown ticked
+    and greyed, "via Trappers": it gets the photo through the family, and the server sends it once anyway. It is not
+    sent as a direct recipient. With a circle picked for that family, the frame is an ordinary checkbox.
+  - Any combination can be sent: families and extra frames (one send, `feed_ids` plus `frame_ids`), or frames
+    only (a direct send, as before). Done needs at least one family or one frame.
+  - The row reads: frames only, one: "Only Oma's frame"; several: "Only 2 frames"; with families, the family text
+    followed by "and Oma's frame" or "and 2 other frames".
+  - Frames only: one hint line under the row, "Sent to this frame only, not shared with the family." / "Sent to these
+    frames only, not shared in a family." Such a send is a frame post: the sender and the frame's members see it,
+    no family timeline does.
 - Share button: "Share".
 
-Sending to a single frame (a direct send, unchanged on the server) is only reachable from that frame's screen
-("Send something to this frame only"), which opens the same composer preset to that frame and says so.
+"Send something to this frame only" on a frame's screen opens the same composer with only that frame ticked.
 
 ### 3.3 Frames
 

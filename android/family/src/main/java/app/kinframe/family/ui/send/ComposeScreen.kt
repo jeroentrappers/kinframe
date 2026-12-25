@@ -60,8 +60,8 @@ import androidx.compose.ui.platform.LocalContext
 
 /**
  * The composer (`+`, docs/spec/simple-app.md §3.2): photos first, captions and framing per item, then one destination
- * row — the current family ("everyone and its 3 frames"), a circle of it, or (from a frame's screen) that frame only —
- * and "Share".
+ * row — the current family ("everyone and its 3 frames"), a circle of it, several families, extra frames, or frames
+ * only (from a frame's screen: that frame) — and "Share".
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -74,7 +74,7 @@ fun ComposeScreen(
     onSend: () -> Unit,
     onCancel: () -> Unit,
     onRetry: () -> Unit,
-    /** "Change": another family or a circle; null hides it (a frame-only send, or nothing to change to). */
+    /** "Change": other families, a circle or frames; null hides it (nothing to change to). */
     onChange: (() -> Unit)? = null,
     /** "Answers this week's prompt" for the destination family; null hides it. */
     onAnswer: ((String?) -> Unit)? = null,
@@ -148,28 +148,49 @@ fun ComposeScreen(
     }
 }
 
-/** "Peeters family · Everyone in the family and its 3 frames · Change", or "Oma's frame · Only this frame". */
+/**
+ * "Peeters family · Everyone in the family and its 3 frames and Oma's frame · Change", or with frames only
+ * "Only Oma's frame · Sent to this frame only, not shared with the family."
+ */
 @Composable
 private fun Destination(state: ComposerState, onChange: (() -> Unit)?) {
     val c = Kin.colors
-    val frame = state.destinationFrame
-    val family = state.destinationFamily
+    val frames = state.directFrames
+    val framesOnly = state.frameOnly
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (frame != null) Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(c.paperDeep), contentAlignment = Alignment.Center) { Icon(KinIcons.Frame, null, tint = c.inkSoft) }
-        else app.kinframe.family.ui.family.FamilyCover(family, 40)
+        if (framesOnly) Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(c.paperDeep), contentAlignment = Alignment.Center) { Icon(KinIcons.Frame, null, tint = c.inkSoft) }
+        else app.kinframe.family.ui.family.FamilyCover(state.destinationFamily, 40)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            val families = state.destinationFamilies
-            Text(frame?.name ?: families.joinToString(", ") { it.name }, style = Kin.type.bodyStrong, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val title = when {
+                !framesOnly -> state.destinationFamilies.joinToString(", ") { it.name }
+                frames.size == 1 -> stringResource(R.string.compose_only_frame, frames.single().name)
+                else -> pluralStringResource(R.plurals.compose_only_frames, frames.size, frames.size)
+            }
+            Text(title, style = Kin.type.bodyStrong, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(destinationLine(state), style = Kin.type.caption, color = c.inkSoft)
         }
-        if (onChange != null && frame == null) QuietButton(stringResource(R.string.compose_change), onChange)
+        if (onChange != null) QuietButton(stringResource(R.string.compose_change), onChange)
     }
 }
 
-/** The line under the destination's name. */
+/**
+ * The line under the destination's name: the families ("Everyone in the family and its 3 frames"), followed by the
+ * extra frames ("and Oma's frame", "and 2 other frames"); with frames only, the hint that no family sees it.
+ */
 @Composable
 fun destinationLine(state: ComposerState): String {
-    if (state.destinationFrame != null) return stringResource(R.string.compose_frame_only)
+    val frames = state.directFrames
+    if (state.frameOnly) return if (frames.size == 1) stringResource(R.string.compose_frame_only) else stringResource(R.string.compose_frames_only)
+    val extra = when (frames.size) {
+        0 -> null
+        1 -> stringResource(R.string.compose_and_frame, frames.single().name)
+        else -> pluralStringResource(R.plurals.compose_and_frames, frames.size, frames.size)
+    }
+    return familiesLine(state) + (extra?.let { " $it" } ?: "")
+}
+
+@Composable
+private fun familiesLine(state: ComposerState): String {
     val families = state.destinationFamilies
     if (families.size > 1) {
         val frames = families.sumOf { it.subscriptionCount }
@@ -181,12 +202,19 @@ fun destinationLine(state: ComposerState): String {
 }
 
 /**
- * "Share with": the person's families as checkboxes (one post to several families), and per ticked family everyone
- * or one of its circles. Not single frames.
+ * "Share with": the person's families as checkboxes (one post to several families), per ticked family everyone or one
+ * of its circles, and below them the frames the person may send to. A frame a ticked family already reaches is ticked
+ * and greyed, "via Trappers" (docs/spec/simple-app.md §3.2).
  */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-fun DestinationSheet(state: ComposerState, onFamily: (String) -> Unit, onCircle: (String, String?) -> Unit, onDismiss: () -> Unit) {
+fun DestinationSheet(
+    state: ComposerState,
+    onFamily: (String) -> Unit,
+    onCircle: (String, String?) -> Unit,
+    onDismiss: () -> Unit,
+    onFrame: (String) -> Unit = {},
+) {
     val c = Kin.colors
     androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, containerColor = c.surface) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -215,14 +243,39 @@ fun DestinationSheet(state: ComposerState, onFamily: (String) -> Unit, onCircle:
                     }
                 }
             }
+            if (state.sendableFrames.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                SectionTitle(stringResource(R.string.compose_sheet_frames))
+                state.sendableFrames.forEach { fr ->
+                    val via = state.viaFamily(fr.id)
+                    val on = via != null || fr.id in state.selected
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                            .clickable(enabled = via == null, role = Role.Checkbox) { onFrame(fr.id) }.padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        androidx.compose.material3.Checkbox(on, null, enabled = via == null, colors = androidx.compose.material3.CheckboxDefaults.colors(checkedColor = c.accent))
+                        Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(c.paperDeep), contentAlignment = Alignment.Center) {
+                            Icon(KinIcons.Frame, null, Modifier.size(20.dp), tint = c.inkSoft)
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(fr.name, style = Kin.type.bodyStrong, color = if (via != null) c.inkFaint else c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (via != null) Text(stringResource(R.string.compose_sheet_via, via.name), style = Kin.type.caption, color = c.inkFaint,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            PrimaryButton(stringResource(R.string.common_done), onDismiss, Modifier.fillMaxWidth(), enabled = state.hasRecipients)
             Spacer(Modifier.height(16.dp))
         }
     }
 }
 
-/** Whether "Change" has anything to offer. */
+/** Whether "Change" has anything to offer: another family or frame to add, or a circle. */
 fun canChangeDestination(state: ComposerState): Boolean =
-    !state.frameOnly && (state.feeds.size > 1 || state.destinationFamilies.any { state.circles[it.id].orEmpty().isNotEmpty() })
+    state.feeds.size + state.sendableFrames.size > 1 || state.destinationFamilies.any { state.circles[it.id].orEmpty().isNotEmpty() }
 
 @Composable
 private fun PickerHero(state: ComposerState, onPick: () -> Unit) {
