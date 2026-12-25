@@ -60300,6 +60300,57 @@
         }
       }
     },
+    "simple.compose.andFrame": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "and {frame}"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "en {frame}"
+          }
+        }
+      }
+    },
+    "simple.compose.andFrames.one": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "and {count} other frame"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "en {count} ander kader"
+          }
+        }
+      }
+    },
+    "simple.compose.andFrames.other": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "and {count} other frames"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "en {count} andere kaders"
+          }
+        }
+      }
+    },
     "simple.compose.change": {
       "extractionState": "manual",
       "localizations": {
@@ -60381,6 +60432,57 @@
           "stringUnit": {
             "state": "translated",
             "value": "Alleen naar dit kader, niet naar de familie."
+          }
+        }
+      }
+    },
+    "simple.compose.framesOnly.one": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only to {count} frame"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alleen naar {count} kader"
+          }
+        }
+      }
+    },
+    "simple.compose.framesOnly.other": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only to {count} frames"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alleen naar {count} kaders"
+          }
+        }
+      }
+    },
+    "simple.compose.framesOnlyHint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sent to these frames only, not shared in a family."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alleen naar deze kaders, niet gedeeld in een familie."
           }
         }
       }
@@ -60551,6 +60653,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Naar {frame}"
+          }
+        }
+      }
+    },
+    "simple.compose.viaFamily": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "via {family}"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "via {family}"
           }
         }
       }

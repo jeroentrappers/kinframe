@@ -44,7 +44,8 @@ struct PickedMedia: Transferable {
 
 /// The composer (`+`, docs/spec/simple-app.md §3.2): photos first, a caption, the trim/fit/focal tools, then one
 /// destination row: the home family ("Trappers · everyone and its 2 frames", or Home's chosen family), changeable to
-/// several families at once ("3 families · 9 frames") or a circle per family. Sent to one frame only when opened from that frame's screen.
+/// several families at once ("3 families · 9 frames") or a circle per family, plus frames of your own ("… and Oma's frame"),
+/// or frames only. Opened from a frame's screen it goes to that frame only.
 struct ComposerSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(Accounts.self) private var accounts
@@ -60,27 +61,47 @@ struct ComposerSheet: View {
     @State private var changing = false
     /// Circle names of the chosen circles, by circle id (for the row).
     @State private var circleNames: [String: String] = [:]
+    /// The families each frame you may send to shows (active subscriptions), for "via {family}".
+    @State private var shows: [FrameChoice: Set<String>] = [:]
     @FocusState private var captionFocused: Bool
 
     /// Families you may post to (not those where you are `member`), of every account.
     private var postable: [Accounts.Owned<FeedSummary>] { accounts.feeds.filter { $0.value.role != .member } }
 
-    /// The accounts the destination belongs to (one family post per server, one job each).
+    /// Frames you may send to (`send` permission), of every account.
+    private var sendable: [Accounts.Owned<FrameSummary>] { accounts.frames.filter { $0.value.can(\.send) } }
+
+    /// The accounts the destination belongs to (one send per server, one job each).
     private var owners: [AppModel] {
-        switch destination {
-        case .frame(let id)?: [accounts.active.first { m in m.frames.contains { $0.id == id } } ?? app]
-        case .families(let list)?:
-            accounts.active.filter { m in list.contains { $0.choice.account == m.accountId } }
-        case nil: [app]
+        guard let d = destination else { return [app] }
+        let direct = directFrames
+        return accounts.active.filter { m in
+            d.families.contains { $0.choice.account == m.accountId } || direct.contains { $0.account == m.accountId }
         }
     }
 
-    private var owner: AppModel { owners.first ?? app }
-
     /// The chosen families with their circle.
     private var families: [(Accounts.Owned<FeedSummary>, String?)] {
-        guard case .families(let list)? = destination else { return [] }
-        return list.compactMap { t in accounts.family(t.choice).map { ($0, t.circleId) } }
+        (destination?.families ?? []).compactMap { t in accounts.family(t.choice).map { ($0, t.circleId) } }
+    }
+
+    /// The frames sent to directly: ticked, and not reached through a family ticked as everyone.
+    private var directFrames: [FrameChoice] { destination?.directFrames(shows: shows) ?? [] }
+
+    /// Frames only (no family): the frames it goes to.
+    private var onlyFrames: [FrameSummary] {
+        guard destination?.families.isEmpty == true else { return [] }
+        return directFrames.compactMap { frameSummary($0) }
+    }
+
+    /// The frames sent to besides the families ("… and Oma's frame").
+    private var extraFrames: [FrameSummary] {
+        guard destination?.families.isEmpty == false else { return [] }
+        return directFrames.compactMap { frameSummary($0) }
+    }
+
+    private func frameSummary(_ c: FrameChoice) -> FrameSummary? {
+        accounts.active.first { $0.accountId == c.account }?.frame(c.frameId)
     }
 
     /// The strictest limits of the servers it goes to.
@@ -88,9 +109,9 @@ struct ComposerSheet: View {
         ComposeLimits.effective(owners.map { ($0.limits, true) })
     }
 
+    /// The one frame of a send to a single frame only.
     private var frame: FrameSummary? {
-        if case .frame(let id)? = destination { return owner.frame(id) }
-        return nil
+        onlyFrames.count == 1 ? onlyFrames[0] : nil
     }
 
 
@@ -127,12 +148,12 @@ struct ComposerSheet: View {
                 if sendingJob == nil, destination != nil, !model.drafts.isEmpty || importing > 0 { sendBar }
             }
             .sheet(item: Binding(get: { editing.map(EditingID.init) }, set: { editing = $0?.id })) { item in
-                ItemEditorSheet(model: model, draftId: item.id, frames: frame.map { [$0] } ?? [],
+                ItemEditorSheet(model: model, draftId: item.id, frames: onlyFrames,
                                 // Zoom only when every server it goes to stores framing (docs/spec/framing.md §7).
                                 framingEnabled: owners.allSatisfy { $0.discovery?.framing == true })
             }
             .sheet(isPresented: $changing) {
-                DestinationSheet(current: destination, postable: postable) { d, names in
+                DestinationSheet(current: destination, postable: postable, frames: sendable, shows: shows) { d, names in
                     destination = d
                     circleNames.merge(names) { $1 }
                 }
@@ -174,6 +195,8 @@ struct ComposerSheet: View {
             #endif
         }
         .onChange(of: destination) { apply() }
+        .onChange(of: shows) { apply() }
+        .task(id: sendable.map(\.value.id)) { await loadShows() }
         .onChange(of: limits) { _, limits in model.limits = limits }
         .onChange(of: sendingJob.flatMap { app.outbox.job($0)?.state }) { _, state in
             if case .sent = state { finished() }
@@ -184,55 +207,76 @@ struct ComposerSheet: View {
 
     /// The frame it was opened for, else the requested family, else Home's chosen family, else the home family.
     private func initialDestination() -> ComposeDestination? {
-        if let id = request.frameId { return .frame(frameId: id) }
+        if let id = request.frameId {
+            let on = accounts.active.first { m in (request.account == nil || m.accountId == request.account) && m.frames.contains { $0.id == id } }
+            let frameAccount = on?.accountId ?? request.account ?? app.accountId
+            return ComposeDestination(frames: [FrameChoice(account: frameAccount, frameId: id)])
+        }
         let account = request.account ?? app.accountId
         let wanted = [request.feedId.map { FamilyChoice(account: account, feedId: $0) }, accounts.homeFilter, accounts.homeFamily?.choice]
         for c in wanted.compactMap({ $0 }) where postable.contains(where: { $0.choice == c }) {
-            return .families([.init(c)])
+            return ComposeDestination(families: [.init(c)])
         }
-        return postable.first.map { .families([.init($0.choice)]) }
+        return postable.first.map { ComposeDestination(families: [.init($0.choice)]) }
     }
 
     /// The destination as the send's recipients.
     private func apply() {
         model.limits = limits
-        switch destination {
-        case .frame(let id)?:
-            model.frameIds = [id]
+        guard let d = destination else {
+            model.frameIds = []
             model.feedIds = []
             model.circleByFeed = [:]
             model.promptId = nil
-        case .families(let list)?:
-            model.frameIds = []
-            model.feedIds = Set(list.map(\.choice.feedId))
-            model.circleByFeed = Dictionary(list.compactMap { t in t.circleId.map { (t.choice.feedId, $0) } }) { a, _ in a }
-            model.promptId = list.count == 1 && request.feedId == list[0].choice.feedId ? request.promptId : nil
-        case nil:
-            model.frameIds = []
-            model.feedIds = []
+            return
         }
+        let list = d.families
+        model.frameIds = Set(directFrames.map(\.frameId))
+        model.feedIds = Set(list.map(\.choice.feedId))
+        model.circleByFeed = Dictionary(list.compactMap { t in t.circleId.map { (t.choice.feedId, $0) } }) { a, _ in a }
+        model.promptId = list.count == 1 && request.feedId == list[0].choice.feedId ? request.promptId : nil
+    }
+
+    /// Which families each frame you may send to shows (frames that refuse to say count as showing none).
+    private func loadShows() async {
+        let frames = sendable
+        var next: [FrameChoice: Set<String>] = [:]
+        await withTaskGroup(of: (FrameChoice, [FeedSubscription]?).self) { g in
+            for owned in frames {
+                guard let api = owned.model.api else { continue }
+                let id = owned.value.id
+                let choice = owned.frameChoice
+                g.addTask { (choice, try? await api.frameSubscriptions(id)) }
+            }
+            for await (choice, list) in g {
+                if let list { next[choice] = Set(list.filter { $0.status == .active }.map(\.feed.id)) }
+            }
+        }
+        shows = next
     }
 
     // MARK: Sections
 
-    /// "Peeters family · everyone and its 3 frames" with Change, or "Only to Oma's frame".
+    /// "Peeters family · everyone and its 3 frames" (and "and Oma's frame") with Change, or "Only to Oma's frame".
     private var destinationRow: some View {
         HStack(spacing: 12) {
-            if let frame {
-                FrameThumb(id: frame.id, size: 40).clipShape(RoundedRectangle(cornerRadius: 10))
+            if let first = onlyFrames.first {
+                FrameThumb(id: first.id, size: 40).clipShape(RoundedRectangle(cornerRadius: 10))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(L("simple.compose.frameOnly", ["frame": frame.name])).font(.body.weight(.semibold)).foregroundStyle(Palette.text)
-                    Text(L("simple.compose.frameOnlyHint")).font(.footnote).foregroundStyle(Palette.textMuted)
+                    Text(FamilyText.framesOnly(onlyFrames.map(\.name))).font(.body.weight(.semibold)).foregroundStyle(Palette.text)
+                    Text(FamilyText.framesOnlyHint(count: onlyFrames.count)).font(.footnote).foregroundStyle(Palette.textMuted)
                 }
                 Spacer()
+                Button(L("simple.compose.change")) { changing = true }.buttonStyle(.kf(.soft))
             } else if let first = families.first {
                 FeedCover(url: first.0.value.coverUrl, name: first.0.value.name, size: 40, round: true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L("simple.compose.to")).font(.caption.weight(.semibold)).foregroundStyle(Palette.textFaint).textCase(.uppercase)
-                    Text(families.count == 1
+                    Text(FamilyText.withFrames(families.count == 1
                          ? FamilyText.destination(family: first.0.value.name, frames: first.0.value.subscriptionCount,
                                                   circle: first.1.flatMap { circleNames[$0] })
-                         : FamilyText.destination(families: families.count, frames: families.reduce(0) { $0 + $1.0.value.subscriptionCount }))
+                         : FamilyText.destination(families: families.count, frames: families.reduce(0) { $0 + $1.0.value.subscriptionCount }),
+                         frames: extraFrames.map(\.name)))
                         .font(.body.weight(.semibold)).foregroundStyle(Palette.text)
                     if families.count > 1 {
                         Text(ListText.join(families.map(\.0.value.name))).font(.footnote).foregroundStyle(Palette.textMuted).lineLimit(2)
@@ -443,36 +487,39 @@ struct ComposerSheet: View {
         }
     }
 
-    /// Shared: back to Home, where the post comes in on top (a frame-only send stays on the frame's screen).
+    /// Shared: back to Home, where the post comes in on top (a frames-only send stays where it was).
     private func finished() {
         sendingJob = nil
         app.toasts.show(L("simple.compose.shared"))
         UINotificationFeedbackGenerator().notificationOccurred(.success)
-        if frame == nil { app.tab = .home }
+        if destination?.families.isEmpty == false { app.tab = .home }
         dismiss()
     }
 }
 
-/// "Change": the person's families as checkboxes (one post to several families), and per ticked family its circles
-/// as an alternative to the whole family. Single frames aren't offered here.
+/// "Change": the person's families as checkboxes (one post to several families), per ticked family its circles as an
+/// alternative to the whole family, then the frames they may send to. A frame that shows a family ticked as everyone
+/// is ticked and greyed, "via {family}": it gets the post through that family.
 private struct DestinationSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State var current: ComposeDestination?
     let postable: [Accounts.Owned<FeedSummary>]
+    let frames: [Accounts.Owned<FrameSummary>]
+    /// The families each frame shows, for "via {family}".
+    let shows: [FrameChoice: Set<String>]
     let choose: (ComposeDestination, _ circleNames: [String: String]) -> Void
     @State private var circles: [String: [FamilyCircle]] = [:]
 
-    init(current: ComposeDestination?, postable: [Accounts.Owned<FeedSummary>],
-         choose: @escaping (ComposeDestination, [String: String]) -> Void) {
+    init(current: ComposeDestination?, postable: [Accounts.Owned<FeedSummary>], frames: [Accounts.Owned<FrameSummary>],
+         shows: [FrameChoice: Set<String>], choose: @escaping (ComposeDestination, [String: String]) -> Void) {
         _current = State(initialValue: current)
         self.postable = postable
+        self.frames = frames
+        self.shows = shows
         self.choose = choose
     }
 
-    private var chosen: [ComposeDestination.FamilyTarget] {
-        if case .families(let list)? = current { return list }
-        return []
-    }
+    private var chosen: [ComposeDestination.FamilyTarget] { current?.families ?? [] }
 
     var body: some View {
         NavigationStack {
@@ -481,7 +528,7 @@ private struct DestinationSheet: View {
                     let target = chosen.first { $0.choice == owned.choice }
                     Section {
                         Button {
-                            current = (current ?? .families([])).toggling(owned.choice)
+                            current = (current ?? ComposeDestination()).toggling(owned.choice)
                         } label: {
                             HStack(spacing: 12) {
                                 Image(systemName: target != nil ? "checkmark.circle.fill" : "circle")
@@ -514,6 +561,16 @@ private struct DestinationSheet: View {
                         circles[owned.value.id] = await owned.model.social.circles(of: owned.value.id)
                     }
                 }
+                if !frames.isEmpty {
+                    Section {
+                        ForEach(frames, id: \.value.id) { owned in
+                            frameRow(owned)
+                        }
+                    } header: {
+                        Text(L("simple.nav.frames"))
+                    }
+                    .listRowBackground(Palette.surface)
+                }
             }
             .scrollContentBackground(.hidden)
             .pageBackground()
@@ -530,11 +587,40 @@ private struct DestinationSheet: View {
                         dismiss()
                     }
                     .fontWeight(.semibold)
-                    .disabled(chosen.isEmpty)
+                    .disabled(current?.isEmpty ?? true)
                 }
             }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    /// A frame as a checkbox; ticked and greyed with "via {family}" when a family ticked as everyone reaches it.
+    private func frameRow(_ owned: Accounts.Owned<FrameSummary>) -> some View {
+        let choice = owned.frameChoice
+        let via = current?.via(choice, shows: shows[choice] ?? [])
+        let viaName = via.flatMap { v in postable.first { $0.choice == v }?.value.name }
+        let on = current?.isTicked(choice, shows: shows[choice] ?? []) ?? false
+        return Button {
+            current = (current ?? ComposeDestination()).toggling(frame: choice)
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                    .font(.title2).foregroundStyle(on ? Palette.primary : Palette.borderStrong)
+                FrameThumb(id: owned.value.id, size: 36).clipShape(RoundedRectangle(cornerRadius: 8))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(owned.value.name).font(.body.weight(.semibold)).foregroundStyle(Palette.text)
+                    if let viaName {
+                        Text(L("simple.compose.viaFamily", ["family": viaName])).font(.footnote).foregroundStyle(Palette.textMuted)
+                    }
+                }
+                Spacer()
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(via != nil)
+        .opacity(via != nil ? 0.55 : 1)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private func row(_ title: String, detail: String?, on: Bool, action: @escaping () -> Void) -> some View {
@@ -709,4 +795,8 @@ struct ThumbStack: View {
             Rectangle().fill(Palette.surface2)
         }
     }
+}
+
+extension Accounts.Owned where T == FrameSummary {
+    var frameChoice: FrameChoice { FrameChoice(account: model.accountId, frameId: value.id) }
 }
