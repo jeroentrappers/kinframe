@@ -85,15 +85,47 @@ final class SimpleAppTests: XCTestCase {
 
     // MARK: Composer (§3.2)
 
+    private func f(_ id: String, _ account: String = "a") -> FrameChoice { FrameChoice(account: account, frameId: id) }
+
     func testSeveralFamiliesCanBeTicked() {
-        var d = ComposeDestination.families([.init(c("trappers"))])
+        var d = ComposeDestination(families: [.init(c("trappers"))])
         d = d.toggling(c("opa"))
-        XCTAssertEqual(d, .families([.init(c("trappers")), .init(c("opa"))]))
+        XCTAssertEqual(d, ComposeDestination(families: [.init(c("trappers")), .init(c("opa"))]))
         d = d.with(circle: "cousins", for: c("opa"))
-        XCTAssertEqual(d, .families([.init(c("trappers")), .init(c("opa"), circleId: "cousins")]))
+        XCTAssertEqual(d, ComposeDestination(families: [.init(c("trappers")), .init(c("opa"), circleId: "cousins")]))
         d = d.toggling(c("trappers"))
-        XCTAssertEqual(d, .families([.init(c("opa"), circleId: "cousins")]))
-        XCTAssertEqual(d.toggling(c("opa")), d, "the last family stays")
+        XCTAssertEqual(d, ComposeDestination(families: [.init(c("opa"), circleId: "cousins")]))
+        XCTAssertFalse(d.isEmpty)
+        XCTAssertTrue(d.toggling(c("opa")).isEmpty, "with nothing ticked, Done waits")
+    }
+
+    func testFramesCanBeTickedWithFamiliesOrAlone() {
+        var d = ComposeDestination(frames: [f("oma")])
+        XCTAssertEqual(d.directFrames(shows: [:]), [f("oma")], "from the frame's screen: that frame only")
+        d = d.toggling(frame: f("opa"))
+        XCTAssertEqual(d.frames, [f("oma"), f("opa")])
+        d = d.toggling(frame: f("oma")).toggling(frame: f("opa"))
+        XCTAssertTrue(d.isEmpty)
+        d = d.toggling(c("trappers")).toggling(frame: f("oma"))
+        XCTAssertEqual(d.families.map(\.choice), [c("trappers")])
+        XCTAssertEqual(d.directFrames(shows: [f("oma"): ["opa"]]), [f("oma")], "a frame that doesn't show a ticked family is sent to")
+    }
+
+    func testAFrameShowingAFamilyTickedAsEveryoneGetsItViaTheFamily() {
+        let shows: [FrameChoice: Set<String>] = [f("oma"): ["trappers"], f("opa"): ["peeters"]]
+        var d = ComposeDestination(families: [.init(c("trappers"))])
+        XCTAssertEqual(d.via(f("oma"), shows: shows[f("oma")]!), c("trappers"))
+        XCTAssertTrue(d.isTicked(f("oma"), shows: shows[f("oma")]!), "shown ticked (and greyed)")
+        XCTAssertNil(d.via(f("opa"), shows: shows[f("opa")]!))
+        XCTAssertFalse(d.isTicked(f("opa"), shows: shows[f("opa")]!))
+        XCTAssertNil(d.via(f("oma", "b"), shows: ["trappers"]), "a family of another server")
+
+        d = d.toggling(frame: f("oma")).toggling(frame: f("opa"))
+        XCTAssertEqual(d.directFrames(shows: shows), [f("opa")], "not sent as a direct recipient")
+
+        d = d.with(circle: "cousins", for: c("trappers"))
+        XCTAssertNil(d.via(f("oma"), shows: shows[f("oma")]!), "with a circle it is an ordinary checkbox")
+        XCTAssertEqual(d.directFrames(shows: shows), [f("oma"), f("opa")])
     }
 
     // MARK: Simple view (§6)
@@ -149,6 +181,21 @@ final class SimpleAppTests: XCTestCase {
         XCTAssertEqual(FamilyText.destination(family: "Peeters family", frames: 0), "Peeters family · everyone")
         XCTAssertEqual(FamilyText.destination(family: "Peeters family", frames: 3, circle: "The cousins"), "Peeters family · The cousins")
         XCTAssertEqual(FamilyText.destination(families: 3, frames: 9), "3 families · 9 frames")
+    }
+
+    func testTheDestinationRowWithFrames() {
+        XCTAssertEqual(FamilyText.framesOnly(["Oma's frame"]), "Only to Oma's frame")
+        XCTAssertEqual(FamilyText.framesOnly(["Oma", "Opa"]), "Only to 2 frames")
+        XCTAssertEqual(FamilyText.framesOnlyHint(count: 1), "Sent to this frame only, not to the family.")
+        XCTAssertEqual(FamilyText.framesOnlyHint(count: 2), "Sent to these frames only, not shared in a family.")
+        XCTAssertEqual(FamilyText.withFrames("Trappers · everyone", frames: []), "Trappers · everyone")
+        XCTAssertEqual(FamilyText.withFrames("Trappers · everyone", frames: ["Oma's frame"]), "Trappers · everyone and Oma's frame")
+        XCTAssertEqual(FamilyText.withFrames("Trappers · everyone", frames: ["Oma", "Opa"]), "Trappers · everyone and 2 other frames")
+        L10n.setLanguage(.nl)
+        XCTAssertEqual(FamilyText.framesOnly(["Oma", "Opa"]), "Alleen naar 2 kaders")
+        XCTAssertEqual(FamilyText.withFrames("Trappers · iedereen", frames: ["Oma", "Opa"]), "Trappers · iedereen en 2 andere kaders")
+        XCTAssertEqual(L("simple.compose.viaFamily", ["family": "Trappers"]), "via Trappers")
+        L10n.setLanguage(.en)
     }
 
     func testWhichFamilyAFrameShows() {

@@ -364,7 +364,7 @@ test('share with the family, or with two families at once', async ({ page }) => 
 	await page.getByRole('button', { name: 'Change' }).click();
 	const sheet = page.getByRole('dialog', { name: 'Share with' });
 	await expect(sheet.getByTestId('family-option')).toHaveCount(2);
-	await expect(sheet.getByRole('checkbox', { name: /Peeters kids/ })).toBeChecked();
+	await expect(sheet.getByRole('checkbox', { name: /^Peeters kids/ })).toBeChecked();
 	await sheet.getByRole('checkbox', { name: /Opa & Oma/ }).check();
 	await sheet.getByRole('button', { name: 'Done' }).click();
 	await expect(dest).toHaveText('2 families · 6 frames');
@@ -376,6 +376,70 @@ test('share with the family, or with two families at once', async ({ page }) => 
 	const send = st.calls.find((c) => c.path === '/v1/sends' && c.method === 'POST');
 	expect(send?.body).toMatchObject({ feed_ids: [feed.id, opa.id] });
 	expect((send?.body as S['SendCreate']).frame_ids ?? []).toEqual([]);
+});
+
+test('share with the family and a frame besides; a frame that shows the family comes via it', async ({ page }) => {
+	const { st, oma, feed } = feedState();
+	const dad = makeFrame({ name: 'Dad’s frame', role: 'member' });
+	st.frames.push(dad);
+	await signIn(page, st);
+	await page.goto('/send');
+	const dest = page.getByTestId('destination');
+	await expect(dest).toHaveText('Peeters kids · everyone and its 5 frames');
+	await page.getByRole('button', { name: 'Change' }).click();
+	const sheet = page.getByRole('dialog', { name: 'Share with' });
+	await expect(sheet.getByRole('heading', { name: 'Frames' })).toBeVisible();
+	await expect(sheet.getByTestId('frame-option')).toHaveCount(2);
+	// Oma's frame shows Peeters kids: ticked and greyed, it gets the photo through the family.
+	const omaBox = sheet.getByRole('checkbox', { name: /Oma’s frame/ });
+	await expect(omaBox).toBeChecked();
+	await expect(omaBox).toBeDisabled();
+	await expect(sheet.getByText('via Peeters kids')).toBeVisible();
+	const dadBox = sheet.getByRole('checkbox', { name: /Dad’s frame/ });
+	await expect(dadBox).not.toBeChecked();
+	await dadBox.check();
+	await sheet.getByRole('button', { name: 'Done' }).click();
+	await expect(dest).toHaveText('Peeters kids · everyone and its 5 frames and Dad’s frame');
+	await expect(page.getByTestId('destination-hint')).toHaveCount(0);
+
+	await page.getByTestId('file-input').setInputFiles([{ name: 'beach.png', mimeType: 'image/png', buffer: await gradientPng(320, 240, 10) }]);
+	await page.getByRole('button', { name: 'Share', exact: true }).first().click();
+	await expect(page).toHaveURL(/\/home$/);
+	const send = st.calls.find((c) => c.path === '/v1/sends' && c.method === 'POST');
+	expect(send?.body).toMatchObject({ feed_ids: [feed.id], frame_ids: [dad.id] });
+	expect((send?.body as S['SendCreate']).frame_ids).not.toContain(oma.id);
+});
+
+test('frames only: no family ticked, several frames, and Done needs a family or a frame', async ({ page }) => {
+	const { st, oma } = feedState();
+	const dad = makeFrame({ name: 'Dad’s frame', role: 'member' });
+	st.frames.push(dad);
+	await signIn(page, st);
+	await page.goto('/send');
+	await page.getByRole('button', { name: 'Change' }).click();
+	const sheet = page.getByRole('dialog', { name: 'Share with' });
+	await sheet.getByRole('checkbox', { name: /^Peeters kids/ }).uncheck();
+	// Without the family Oma's frame is an ordinary checkbox again, and nothing is ticked.
+	const omaBox = sheet.getByRole('checkbox', { name: /Oma’s frame/ });
+	await expect(omaBox).toBeEnabled();
+	await expect(omaBox).not.toBeChecked();
+	await expect(sheet.getByText('via Peeters kids')).toHaveCount(0);
+	await expect(sheet.getByRole('button', { name: 'Done' })).toBeDisabled();
+	await omaBox.check();
+	await expect(sheet.getByRole('button', { name: 'Done' })).toBeEnabled();
+	await sheet.getByRole('checkbox', { name: /Dad’s frame/ }).check();
+	await sheet.getByRole('button', { name: 'Done' }).click();
+	await expect(page.getByTestId('destination')).toHaveText('Only 2 frames');
+	await expect(page.getByTestId('destination-hint')).toHaveText('Sent to these frames only, not shared in a family.');
+
+	await page.getByTestId('file-input').setInputFiles([{ name: 'beach.png', mimeType: 'image/png', buffer: await gradientPng(320, 240, 10) }]);
+	await page.getByRole('button', { name: 'Share', exact: true }).first().click();
+	// A direct send: to its page in the sent history.
+	await expect(page).toHaveURL(/\/history\//);
+	const send = st.calls.find((c) => c.path === '/v1/sends' && c.method === 'POST');
+	const body = send?.body as S['SendCreate'];
+	expect(body.frame_ids).toEqual([oma.id, dad.id]);
+	expect(body.feed_ids ?? []).toEqual([]);
 });
 
 test('frame side: pause a subscription and play only that feed', async ({ page }) => {

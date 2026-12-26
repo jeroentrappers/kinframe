@@ -52,8 +52,10 @@
 	const totalBytes = $derived(compose.items.reduce((s, i) => s + i.bytes, 0));
 
 	// One destination row (simple-app.md §3.2): the home family (or Home's filtered family); "Change" for several
-	// families at once and per family a circle. A single frame only from that frame's screen (?frame=<id>).
-	const frameOnly = $derived(compose.frameIds.length > 0 ? (frames.get(compose.frameIds[0]!) ?? null) : null);
+	// families at once, per family a circle, and frames besides (or instead of) the families. A frame's screen
+	// (?frame=<id>) starts with only that frame.
+	const pickedFrames = $derived(compose.frameIds.map((id) => frames.get(id)).filter((f) => f !== undefined));
+	const framesOnly = $derived(compose.feedIds.length === 0 && pickedFrames.length > 0);
 	const chosen = $derived(compose.feedIds.map((id) => feeds.get(id)).filter((f) => f !== undefined));
 	const destination = $derived(chosen[0] ?? null);
 	const circleId = $derived(destination ? (compose.circleOf[destination.id] ?? null) : null);
@@ -65,45 +67,56 @@
 	});
 	const circleName = $derived(circleId ? (circles.find((c) => c.id === circleId)?.name ?? null) : null);
 	let changeOpen = $state(false);
-	/** "Trappers · everyone and its 2 frames", the circle, "3 families · 9 frames", or "Only Oma's frame". */
-	const destinationLine = $derived(
-		frameOnly
-			? t('compose.onlyFrame', { frame: frameOnly.name })
-			: chosen.length > 1
-				? `${tn('family.families', chosen.length)} · ${tn('family.frames', chosen.reduce((n, f) => n + f.subscription_count, 0))}`
-				: destination
-					? circleName
-						? t('compose.toCircle', { family: destination.name, circle: circleName })
-						: tn('compose.toFamily', destination.subscription_count, { family: destination.name })
-					: ''
+	/** "Trappers · everyone and its 2 frames", the circle, or "3 families · 9 frames". */
+	const familyLine = $derived(
+		chosen.length > 1
+			? `${tn('family.families', chosen.length)} · ${tn('family.frames', chosen.reduce((n, f) => n + f.subscription_count, 0))}`
+			: destination
+				? circleName
+					? t('compose.toCircle', { family: destination.name, circle: circleName })
+					: tn('compose.toFamily', destination.subscription_count, { family: destination.name })
+				: ''
 	);
+	/** "Only Oma's frame" / "Only 2 frames", or the family line and "and Oma's frame" / "and 2 other frames". */
+	const destinationLine = $derived.by(() => {
+		const n = pickedFrames.length;
+		if (framesOnly) return n === 1 ? t('compose.onlyFrame', { frame: pickedFrames[0]!.name }) : tn('compose.onlyFrames', n);
+		if (n === 0) return familyLine;
+		return `${familyLine} ${n === 1 ? t('compose.andFrame', { frame: pickedFrames[0]!.name }) : tn('compose.andFrames', n)}`;
+	});
 	/** The default: Home's filtered family when it is one you post to, else the home family. */
 	const defaultFamily = $derived(
 		(families.filter && postable.find((f) => f.id === families.filter!.id)) || families.ranked.find((f) => postable.some((p) => p.id === f.id)) || null
 	);
 
-	function chooseFamilies(ids: string[], circleOf: Record<string, string | null>) {
-		compose.frameIds = [];
+	function chooseFamilies(ids: string[], circleOf: Record<string, string | null>, frameIds: string[] = []) {
+		compose.frameIds = frameIds;
 		compose.feedIds = ids;
 		compose.circleOf = Object.fromEntries(ids.map((id) => [id, circleOf[id] ?? null]));
 	}
 	const chooseFamily = (id: string, circle: string | null) => chooseFamilies([id], { [id]: circle });
 
-	// The composer keeps its draft between visits: follow the entry point (?frame= from a frame's screen, else a family).
+	// The composer keeps its draft between visits: follow the entry point (?frame= from a frame's screen, else a
+	// family). Once per entry, so what "Change" picked stays (also after a failed send unlocks the page).
+	let followed: string | null = null;
 	$effect(() => {
 		if (!recipientsLoaded || locked) return;
 		const wanted = page.url.searchParams.get('frame');
 		const wantedFeed = page.url.searchParams.get('feed');
 		const request = page.url.searchParams.get('request');
 		untrack(() => {
+			const entry = page.url.search;
+			if (entry === followed && compose.hasRecipients) return;
+			followed = entry;
 			if (wanted && !request && sendable.some((f) => f.id === wanted)) {
-				if (compose.frameIds[0] !== wanted || compose.feedIds.length) {
+				if (compose.frameIds.length !== 1 || compose.frameIds[0] !== wanted || compose.feedIds.length) {
 					compose.feedIds = [];
 					compose.frameIds = [wanted];
 				}
 				return;
 			}
-			if (compose.frameIds.length) compose.frameIds = [];
+			// Frames only came from a frame's screen or an earlier visit: a new visit starts from a family again.
+			if (!compose.feedIds.length && compose.frameIds.length) compose.frameIds = [];
 			if (wantedFeed && postable.some((f) => f.id === wantedFeed)) {
 				if (compose.feedIds[0] !== wantedFeed) chooseFamily(wantedFeed, null);
 				return;
@@ -257,7 +270,7 @@
 		</div>
 	</div>
 
-	{#if recipientsLoaded && postable.length === 0 && !frameOnly}
+	{#if recipientsLoaded && postable.length === 0 && !framesOnly}
 		<div class="card">
 			<div class="no-frames">
 				<Icon name="users" size={28} />
@@ -321,22 +334,22 @@
 						<h2 id="dest-title" class="visually-hidden">{t('send.to')}</h2>
 						{#if !recipientsLoaded}
 							<div class="skeleton" style="height:56px"></div>
-						{:else if frameOnly}
+						{:else if framesOnly}
 							<div class="dest-row">
 								<span class="dest-icon"><Icon name="frame" size={22} /></span>
-								<span class="dest-body"><span class="dest-name" data-testid="destination">{destinationLine}</span><span class="hint">{t('compose.onlyFrameHint')}</span></span>
-								{#if postable.length}<button class="btn btn-ghost btn-sm" onclick={() => (changeOpen = true)} disabled={locked}>{t('compose.change')}</button>{/if}
+								<span class="dest-body"><span class="dest-name" data-testid="destination">{destinationLine}</span><span class="hint" data-testid="destination-hint">{pickedFrames.length === 1 ? t('compose.onlyFrameHint') : t('compose.onlyFramesHint')}</span></span>
+								{#if postable.length || sendable.length > 1}<button class="btn btn-ghost btn-sm" onclick={() => (changeOpen = true)} disabled={locked}>{t('compose.change')}</button>{/if}
 							</div>
 						{:else if destination}
 							<div class="dest-row">
 								{#if chosen.length > 1}<span class="dest-icon"><Icon name="users" size={22} /></span>{:else}<FeedCover name={destination.name} url={destination.cover_url} size={40} />{/if}
 								<span class="dest-body"><span class="dest-name" data-testid="destination">{destinationLine}</span></span>
-								{#if postable.length > 1 || circles.length > 0}<button class="btn btn-ghost btn-sm" onclick={() => (changeOpen = true)} disabled={locked}>{t('compose.change')}</button>{/if}
+								{#if postable.length > 1 || circles.length > 0 || sendable.length > 0}<button class="btn btn-ghost btn-sm" onclick={() => (changeOpen = true)} disabled={locked}>{t('compose.change')}</button>{/if}
 							</div>
 						{:else}
 							<p class="muted small">{t('compose.noFamily')}</p>
 						{/if}
-						{#if frameOnly && !frameOnly.online}
+						{#if pickedFrames.some((f) => !f.online)}
 							<p class="hint offline-note"><Icon name="info" size={15} />{t('send.offlineNote')}</p>
 						{/if}
 					</section>
@@ -401,7 +414,15 @@
 	</div>
 {/if}
 
-<DestinationSheet bind:open={changeOpen} families={postable} chosen={compose.feedIds} circleOf={compose.circleOf} onchoose={chooseFamilies} />
+<DestinationSheet
+	bind:open={changeOpen}
+	families={postable}
+	frames={sendable}
+	chosen={compose.feedIds}
+	chosenFrames={compose.frameIds}
+	circleOf={compose.circleOf}
+	onchoose={chooseFamilies}
+/>
 
 <Dialog bind:open={editorOpen} title={t('send.adjustTitle')} size="md">
 	{#if editing}

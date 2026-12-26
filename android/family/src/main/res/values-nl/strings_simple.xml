@@ -50,10 +50,27 @@
     </plurals>
     <string name="compose_circle">Alleen %1$s</string>
     <string name="compose_change">Wijzigen</string>
-    <string name="compose_frame_only">Alleen dit kader, niet de familie</string>
+    <!-- Frames only, one: the destination row's name (%1$s is the frame's name) and the line under it. -->
+    <string name="compose_only_frame">Alleen %1$s</string>
+    <string name="compose_frame_only">Alleen naar dit kader gestuurd, niet gedeeld met de familie.</string>
+    <!-- Frames only, several. -->
+    <plurals name="compose_only_frames">
+        <item quantity="one">Alleen %1$d kader</item>
+        <item quantity="other">Alleen %1$d kaders</item>
+    </plurals>
+    <string name="compose_frames_only">Alleen naar deze kaders gestuurd, niet gedeeld in een familie.</string>
+    <!-- After the family line: the frames ticked besides the families (%1$s is the frame's name). -->
+    <string name="compose_and_frame">en %1$s</string>
+    <plurals name="compose_and_frames">
+        <item quantity="one">en %1$d ander kader</item>
+        <item quantity="other">en %1$d andere kaders</item>
+    </plurals>
     <string name="compose_sheet_title">Delen met</string>
     <string name="compose_sheet_who">Wie in %1$s</string>
     <string name="compose_sheet_everyone">Iedereen</string>
+    <string name="compose_sheet_frames">Kaders</string>
+    <!-- A frame that already gets the photo through a ticked family; %1$s is the family's name. -->
+    <string name="compose_sheet_via">via %1$s</string>
     <string name="compose_choose_photos">Kies de foto’s die je wilt delen</string>
 
     <!-- Frames -->

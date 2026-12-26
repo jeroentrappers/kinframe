@@ -126,10 +126,10 @@ data class ComposerState(
     /** Each frame's and family's server limits; missing ones use [limits] (the primary account's). */
     val limitsOf: Map<String, ServerLimits> = emptyMap(),
     /**
-     * "Send something to this frame only" (docs/spec/simple-app.md §3.2): the frame's own screen opened the composer
-     * for that frame alone; otherwise the destination is a family (or one of its circles).
+     * The families each frame shows (its active subscriptions), by frame id: a frame that shows a ticked family is
+     * reached through it (docs/spec/simple-app.md §3.2).
      */
-    val frameOnly: Boolean = false,
+    val shows: Map<String, Set<String>> = emptyMap(),
     /** Discovery `framing` of the primary server: zoom per orientation can be offered (docs/spec/framing.md §7). */
     val framingDefault: Boolean = false,
     /** Each frame's and family's server `framing` flag; missing ones use [framingDefault]. */
@@ -140,12 +140,29 @@ data class ComposerState(
      * (multi-server.md §2.2), else the primary server's flag while nothing is chosen.
      */
     val framingEnabled: Boolean get() {
-        val ids = selected + selectedFeeds
+        val ids = directFrameIds + selectedFeeds
         return if (ids.isEmpty()) framingDefault else ids.all { framingOf[it] ?: framingDefault }
     }
 
     /** The families this goes to (one send to several families), none for a frame-only send. */
-    val destinationFamilies: List<Feed> get() = if (frameOnly) emptyList() else feeds.filter { it.id in selectedFeeds }
+    val destinationFamilies: List<Feed> get() = feeds.filter { it.id in selectedFeeds }
+
+    /**
+     * The ticked family that already brings the photo to [frameId] ("via Trappers"): the frame shows it and it is
+     * ticked for everyone, not a circle. Such a frame is shown ticked and greyed and isn't sent as a direct recipient.
+     */
+    fun viaFamily(frameId: String): Feed? {
+        val shown = shows[frameId] ?: return null
+        return destinationFamilies.firstOrNull { it.id in shown && audience[it.id] == null }
+    }
+
+    /** The frames sent to directly (`frame_ids`): the ticked ones a ticked family doesn't already reach. */
+    val directFrames: List<Frame> get() = sendableFrames.filter { it.id in selected && viaFamily(it.id) == null }
+
+    val directFrameIds: List<String> get() = directFrames.map { it.id }
+
+    /** Frames only, no family: a frame post (docs/spec/simple-app.md §3.2). */
+    val frameOnly: Boolean get() = destinationFamilies.isEmpty() && directFrames.isNotEmpty()
 
     /** The family this goes to when it is one; null for several or a frame-only send. */
     val destinationFamily: Feed? get() = destinationFamilies.singleOrNull()
@@ -156,15 +173,15 @@ data class ComposerState(
     /** The circle chosen for one of the families; null is the whole family. */
     fun circleOf(feedId: String): app.kinframe.core.social.Circle? = audience[feedId]?.let { id -> circles[feedId].orEmpty().firstOrNull { it.id == id } }
 
-    /** The frame of a frame-only send. */
-    val destinationFrame: Frame? get() = if (frameOnly) sendableFrames.firstOrNull { it.id in selected } else null
+    /** The frame of a send to one frame only. */
+    val destinationFrame: Frame? get() = if (frameOnly) directFrames.singleOrNull() else null
 
     /**
      * What applies to this send: the strictest limits of the chosen recipients' servers (multi-server.md §2.2), else
      * [limits]. Validation, trimming and the per-send count all use these.
      */
     val sendLimits: SendLimits get() =
-        SendLimits.of(limits, (selected + selectedFeeds).map { id -> limitsOf[id] ?: ServerLimits(serverOf[id], limits) })
+        SendLimits.of(limits, (directFrameIds + selectedFeeds).map { id -> limitsOf[id] ?: ServerLimits(serverOf[id], limits) })
 
     /** More items than a chosen recipient's server takes in one send. */
     val tooMany: Boolean get() = items.size > sendLimits.limits.maxItemsPerSend
@@ -182,7 +199,7 @@ data class ComposerState(
     }
 
     /** At least one frame or feed (feeds.md §6.1). */
-    val hasRecipients: Boolean get() = Recipients.valid(selected, selectedFeeds)
+    val hasRecipients: Boolean get() = Recipients.valid(directFrameIds, selectedFeeds)
 
     /** Nothing to send to at all: no frame you may send to and no feed. */
     val noRecipients: Boolean get() = frames is Load.Ready && sendableFrames.isEmpty() && feeds.isEmpty()
@@ -207,6 +224,10 @@ object Recipients {
 
     /** The families to preselect for a frame you're not on: those reaching it that you can post to, in your order. */
     fun familiesToPreselect(reaching: Collection<String>, postable: List<String>): List<String> = postable.filter { it in reaching }
+
+    /** Frame id to the families it shows, from (frame id, family id) pairs of active subscriptions. */
+    fun shows(pairs: List<Pair<String, String>>): Map<String, Set<String>> =
+        pairs.groupBy({ it.first }, { it.second }).mapValues { it.value.toSet() }
 
     /** Keep only what can still be sent to (a feed you left, a frame whose send permission went). */
     fun keep(selected: Set<String>, available: Collection<String>): Set<String> = selected.filter { it in available }.toSet()
@@ -267,15 +288,13 @@ class ComposerViewModel(
             _state.update { s ->
                 val sendable = frames.filter { it.can { p -> p.send } }
                 val keep = s.selected.filter { id -> sendable.any { it.id == id } }.toSet()
-                // Frames are only chosen for a frame-only send; everything else goes to a family.
                 val sel = when {
                     preselect != null && sendable.any { it.id == preselect } -> setOf(preselect!!)
                     // A frame you can't send to: its families are preselected instead (below).
                     preselect != null -> emptySet()
-                    s.frameOnly -> keep
-                    else -> emptySet()
+                    else -> keep
                 }
-                s.copy(frames = Load.Ready(frames), selected = sel, frameOnly = sel.isNotEmpty(), serverOf = s.serverOf + labels(frames.map { it.id }),
+                s.copy(frames = Load.Ready(frames), selected = sel, serverOf = s.serverOf + labels(frames.map { it.id }),
                     limitsOf = s.limitsOf + serverLimits(frames.map { it.id }), framingOf = s.framingOf + framingFlags(frames.map { it.id }))
             }
             // A frame you're not on asked for photos (or went quiet) and reached you through a family: preselect the
@@ -291,6 +310,7 @@ class ComposerViewModel(
         // `member` reads and comments but doesn't post photos (README §5.18): those families aren't offered.
         val feeds = runCatching { a.feeds() }.getOrNull()?.filter { it.canPost }?.sortedBy { it.name.lowercase() } ?: return
         social()?.let { sa -> viewModelScope.launch { loadSocial(sa, feeds) } }
+        viewModelScope.launch { loadShows(a, feeds) }
         _state.update { s ->
             val pre = preselectFeed?.takeIf { id -> feeds.any { it.id == id } }
             s.copy(feeds = feeds, selectedFeeds = if (pre != null) setOf(pre) else Recipients.keep(s.selectedFeeds, feeds.map { it.id }),
@@ -298,6 +318,15 @@ class ComposerViewModel(
                 framingOf = s.framingOf + framingFlags(feeds.map { it.id }))
         }
         familiesReady?.complete(Unit)
+    }
+
+    /** Which of these families each frame shows (active subscriptions), for "via Trappers" in the destination sheet. */
+    private suspend fun loadShows(a: KinApi, feeds: List<Feed>) {
+        val subs = feeds.flatMap { f ->
+            runCatching { a.feedSubscriptions(f.id, app.kinframe.core.api.SubscriptionStatus.ACTIVE) }.getOrNull().orEmpty()
+                .filter { it.status == app.kinframe.core.api.SubscriptionStatus.ACTIVE }.map { it.frame.id to f.id }
+        }
+        _state.update { it.copy(shows = Recipients.shows(subs)) }
     }
 
     private fun labels(ids: List<String>): Map<String, String> = ids.mapNotNull { id -> serverLabel(id)?.let { id to it } }.toMap()
@@ -361,19 +390,29 @@ class ComposerViewModel(
         preselect = null
         preselectRequest = null
         _state.update { s ->
-            s.copy(selected = emptySet(), frameOnly = false, audience = s.audience.filterKeys { it == feedId },
+            s.copy(selected = emptySet(), audience = s.audience.filterKeys { it == feedId },
                 answering = s.answering?.takeIf { s.prompts[feedId]?.id == it },
                 selectedFeeds = if (s.feeds.any { it.id == feedId }) setOf(feedId) else s.selectedFeeds)
         }
         loadFrames()
     }
 
-    /** "Change": tick or untick a family; at least one stays ticked. */
+    /** "Change": tick or untick a family; the last recipient (family or frame) stays ticked. */
     fun toggleFamily(feedId: String) {
         val s = state.value
-        if (feedId in s.selectedFeeds && s.selectedFeeds.size == 1) return
-        _state.update { it.copy(frameOnly = false, selected = emptySet()) }
+        if (feedId in s.selectedFeeds && !s.copy(selectedFeeds = s.selectedFeeds - feedId, audience = s.audience - feedId).hasRecipients) return
         toggleFeed(feedId)
+    }
+
+    /**
+     * "Change": tick or untick a frame in the Frames section. A frame a ticked family already reaches ("via") can't be
+     * changed, and the last recipient stays ticked.
+     */
+    fun toggleDestinationFrame(frameId: String) {
+        val s = state.value
+        if (s.viaFamily(frameId) != null) return
+        if (frameId in s.selected && !s.copy(selected = s.selected - frameId).hasRecipients) return
+        toggleFrame(frameId)
     }
 
     fun toggleFeed(feedId: String) = _state.update { s ->
@@ -396,8 +435,8 @@ class ComposerViewModel(
         preselect = frameId
         _state.update { s ->
             val sendable = s.sendableFrames.any { it.id == frameId }
-            if (sendable) s.copy(selected = setOf(frameId), frameOnly = true, audience = emptyMap(), answering = null)
-            else s.copy(selected = emptySet(), frameOnly = false)
+            if (sendable) s.copy(selected = setOf(frameId), audience = emptyMap(), answering = null)
+            else s.copy(selected = emptySet())
         }
         loadFrames()
     }
@@ -484,7 +523,8 @@ class ComposerViewModel(
     fun send() {
         val s = state.value
         if (!s.canSend) return
-        val frames = s.sendableFrames.filter { it.id in s.selected }
+        // Frames a ticked family already reaches get the photo through it: not sent as direct recipients.
+        val frames = s.directFrames
         val feeds = s.feeds.filter { it.id in s.selectedFeeds }
         if (!Recipients.valid(frames.map { it.id }, feeds.map { it.id })) return
         // Servers without framing get none (they would only keep the focal point anyway).

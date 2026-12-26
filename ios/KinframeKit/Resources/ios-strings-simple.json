@@ -103,6 +103,18 @@
     "en": "{frame}: waiting for an admin of {family}.",
     "nl": "{frame}: wacht op een beheerder van {family}."
   },
+  "simple.compose.andFrame": {
+    "en": "and {frame}",
+    "nl": "en {frame}"
+  },
+  "simple.compose.andFrames.one": {
+    "en": "and {count} other frame",
+    "nl": "en {count} ander kader"
+  },
+  "simple.compose.andFrames.other": {
+    "en": "and {count} other frames",
+    "nl": "en {count} andere kaders"
+  },
   "simple.compose.change": {
     "en": "Change",
     "nl": "Wijzigen"
@@ -122,6 +134,18 @@
   "simple.compose.frameOnlyHint": {
     "en": "Sent to this frame only, not to the family.",
     "nl": "Alleen naar dit kader, niet naar de familie."
+  },
+  "simple.compose.framesOnly.one": {
+    "en": "Only to {count} frame",
+    "nl": "Alleen naar {count} kader"
+  },
+  "simple.compose.framesOnly.other": {
+    "en": "Only to {count} frames",
+    "nl": "Alleen naar {count} kaders"
+  },
+  "simple.compose.framesOnlyHint": {
+    "en": "Sent to these frames only, not shared in a family.",
+    "nl": "Alleen naar deze kaders, niet gedeeld in een familie."
   },
   "simple.compose.noFamily": {
     "en": "You can't share in a family yet. Ask an admin of your family.",
@@ -162,6 +186,10 @@
   "simple.compose.toFrameTitle": {
     "en": "To {frame}",
     "nl": "Naar {frame}"
+  },
+  "simple.compose.viaFamily": {
+    "en": "via {family}",
+    "nl": "via {family}"
   },
   "simple.family.addFrame": {
     "en": "Add a frame",

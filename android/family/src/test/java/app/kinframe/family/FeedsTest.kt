@@ -224,6 +224,121 @@ class FeedsTest {
         assertNull(vm.state.value.destinationFrame)
     }
 
+    private fun frameComposer(onQueued: (OutboxSend) -> Unit): ComposerViewModel {
+        var id = 0
+        return ComposerViewModel(
+            api = {
+                object : FakeApi() {
+                    override suspend fun frames() = listOf(frame("f1", "Oma"), frame("f2", "Opa"), frame("f3", "Tante"), frame("f4", "Readonly", send = false))
+                    override suspend fun feeds() = listOf(feed("fd1", "Peeters"), feed("fd2", "Janssens"))
+                    // Oma shows Peeters, Tante shows Janssens, Opa's request for Peeters is still pending.
+                    override suspend fun feedSubscriptions(feedId: String, status: String?) = when (feedId) {
+                        "fd1" -> listOf(sub("s1", feedId = "fd1", frameId = "f1"), sub("s2", SubscriptionStatus.PENDING, feedId = "fd1", frameId = "f2"))
+                        else -> listOf(sub("s3", feedId = "fd2", frameId = "f3"))
+                    }
+                }
+            },
+            limits = { Limits() }, server = { "" },
+            inspect = { uri -> MediaInfo(uri, "a.jpg", "image/jpeg", 100, "photo", width = 4, height = 3) },
+            enqueue = onQueued, newId = { "id${id++}" }, feedsEnabled = { true },
+        )
+    }
+
+    @Test fun aFrameThatShowsATickedFamilyComesViaThatFamily() = runTest {
+        var queued: OutboxSend? = null
+        val vm = frameComposer { queued = it }
+        vm.preselectFeed("fd1")
+        var s = vm.state.value
+        assertEquals(mapOf("f1" to setOf("fd1"), "f3" to setOf("fd2")), s.shows)
+        assertEquals("Peeters", s.viaFamily("f1")?.name)
+        assertNull("a pending subscription doesn't count", s.viaFamily("f2"))
+        assertNull("its family isn't ticked", s.viaFamily("f3"))
+        // Ticking a frame that comes via the family changes nothing.
+        vm.toggleDestinationFrame("f1")
+        assertTrue(vm.state.value.selected.isEmpty())
+        // Ticked before its family: still not a direct recipient while the family is ticked for everyone.
+        vm.toggleDestinationFrame("f3")
+        vm.toggleFamily("fd2")
+        s = vm.state.value
+        assertEquals("Janssens", s.viaFamily("f3")?.name)
+        assertTrue(s.directFrames.isEmpty())
+        vm.add(listOf(Uri.parse("content://m/1")))
+        vm.send()
+        assertEquals(emptyList<String>(), queued!!.frameIds)
+        assertEquals(setOf("fd1", "fd2"), queued!!.feedIds.toSet())
+    }
+
+    @Test fun withACircleTheFrameIsAnOrdinaryRecipient() = runTest {
+        var queued: OutboxSend? = null
+        val vm = frameComposer { queued = it }
+        vm.preselectFeed("fd1")
+        vm.setAudience("fd1", "c1")
+        assertNull(vm.state.value.viaFamily("f1"))
+        assertTrue(vm.state.value.directFrames.isEmpty())
+        vm.toggleDestinationFrame("f1")
+        vm.add(listOf(Uri.parse("content://m/1")))
+        vm.send()
+        assertEquals(listOf("f1"), queued!!.frameIds)
+        assertEquals(listOf("fd1"), queued!!.feedIds)
+        assertEquals(listOf("c1"), queued!!.circleIds)
+    }
+
+    @Test fun familiesAndExtraFramesGoInOneSend() = runTest {
+        var queued: OutboxSend? = null
+        val vm = frameComposer { queued = it }
+        vm.preselectFeed("fd1")
+        vm.toggleDestinationFrame("f2")
+        vm.toggleDestinationFrame("f3")
+        val s = vm.state.value
+        assertFalse(s.frameOnly)
+        assertNull(s.destinationFrame)
+        assertEquals(listOf("f2", "f3"), s.directFrames.map { it.id })
+        vm.add(listOf(Uri.parse("content://m/1")))
+        vm.send()
+        assertEquals(listOf("fd1"), queued!!.feedIds)
+        assertEquals(listOf("f2", "f3"), queued!!.frameIds)
+    }
+
+    @Test fun framesOnlyIsADirectSend() = runTest {
+        var queued: OutboxSend? = null
+        val vm = frameComposer { queued = it }
+        vm.preselectFeed("fd1")
+        vm.toggleDestinationFrame("f2")
+        vm.toggleFamily("fd1")
+        vm.toggleDestinationFrame("f1")
+        var s = vm.state.value
+        assertTrue(s.frameOnly)
+        assertTrue(s.selectedFeeds.isEmpty())
+        assertNull("several frames: no single one", s.destinationFrame)
+        assertNull("no family ticked: no via", s.viaFamily("f1"))
+        vm.add(listOf(Uri.parse("content://m/1")))
+        vm.send()
+        assertEquals(emptyList<String>(), queued!!.feedIds)
+        assertEquals(listOf("f1", "f2"), queued!!.frameIds)
+        // "Send something to this frame only": that frame, no family.
+        vm.preselectFrame("f3")
+        s = vm.state.value
+        assertEquals(setOf("f3"), s.selected)
+        assertTrue(s.selectedFeeds.isEmpty())
+        assertEquals("f3", s.destinationFrame?.id)
+    }
+
+    @Test fun theLastRecipientStaysTicked() = runTest {
+        val vm = frameComposer {}
+        vm.preselectFeed("fd1")
+        vm.toggleFamily("fd1")
+        assertEquals("nothing would be left", setOf("fd1"), vm.state.value.selectedFeeds)
+        vm.preselectFrame("f2")
+        vm.toggleDestinationFrame("f2")
+        assertEquals(setOf("f2"), vm.state.value.selected)
+        assertTrue(vm.state.value.hasRecipients)
+        // A frame you can't send to isn't offered.
+        assertFalse(vm.state.value.sendableFrames.any { it.id == "f4" })
+        // Nothing at all is not a valid send.
+        assertFalse(Recipients.valid(emptyList(), emptyList()))
+        assertFalse(app.kinframe.family.ui.send.ComposerState().hasRecipients)
+    }
+
     // ---------------------------------------------------------------------------------------------- rules
 
     @Test fun visibilityAndMemberRules() {

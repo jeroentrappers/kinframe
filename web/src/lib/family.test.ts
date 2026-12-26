@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Subscription } from './api/client';
-import { dedupePosts, framesOf, needsGettingStarted, rankFamilies, surnameOf } from './family';
+import { dedupePosts, framesOf, needsGettingStarted, rankFamilies, surnameOf, viaFamily } from './family';
 
 describe('home family', () => {
 	const fam = (id: string, posts: number, role: 'owner' | 'admin' | 'poster' = 'poster', created = '2026-01-01T00:00:00Z') => ({ id, name: id, role, my_post_count: posts, created_at: created });
@@ -61,6 +61,19 @@ describe('framesOf', () => {
 			['f3', 'pending']
 		]);
 		expect(list[0]!.online).toBe(true);
+	});
+});
+
+describe('viaFamily', () => {
+	const sub = (feed: string, status: Subscription['status']) => ({ status, feed: { id: feed, name: feed } }) as Subscription;
+	it('names the first ticked family the frame shows actively', () => {
+		expect(viaFamily([sub('a', 'active'), sub('b', 'active')], ['b', 'a'])).toBe('b');
+		expect(viaFamily([sub('a', 'active')], ['a'])).toBe('a');
+	});
+	it('ignores pending and paused subscriptions, unticked families and unknown frames', () => {
+		expect(viaFamily([sub('a', 'pending'), sub('b', 'paused')], ['a', 'b'])).toBeNull();
+		expect(viaFamily([sub('a', 'active')], ['b'])).toBeNull();
+		expect(viaFamily(undefined, ['a'])).toBeNull();
 	});
 });
 

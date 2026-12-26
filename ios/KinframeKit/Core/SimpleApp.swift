@@ -167,12 +167,29 @@ public enum SimpleDefaults {
     public static let addFrameHistory = HistoryChoice.lastN(50)
 }
 
-/// The composer's one destination row (§3.2).
-public enum ComposeDestination: Equatable, Sendable {
-    /// One or more families, each whole or one of its circles.
-    case families([FamilyTarget])
-    /// A direct send to one frame (only from that frame's screen).
-    case frame(frameId: String)
+/// One frame of one account, as the composer's Frames section ticks it (frame ids are unique per server).
+public struct FrameChoice: Codable, Hashable, Sendable {
+    public var account: String
+    public var frameId: String
+
+    public init(account: String, frameId: String) {
+        self.account = account
+        self.frameId = frameId
+    }
+}
+
+/// The composer's one destination row (§3.2): ticked families (each whole or one of its circles) and ticked frames,
+/// in any combination. Frames only is a direct send (from a frame's screen: that frame alone).
+public struct ComposeDestination: Equatable, Sendable {
+    public var families: [FamilyTarget]
+    /// Frames ticked in the Frames section. One that shows a family ticked as *Everyone* gets the post through that
+    /// family and is not sent to directly (`directFrames`).
+    public var frames: [FrameChoice]
+
+    public init(families: [FamilyTarget] = [], frames: [FrameChoice] = []) {
+        self.families = families
+        self.frames = frames
+    }
 
     public struct FamilyTarget: Equatable, Hashable, Sendable {
         public var choice: FamilyChoice
@@ -184,20 +201,49 @@ public enum ComposeDestination: Equatable, Sendable {
         }
     }
 
-    /// Tick or untick a family in "Change" (at least one stays).
+    /// Nothing ticked: "Done" waits for a family or a frame.
+    public var isEmpty: Bool { families.isEmpty && frames.isEmpty }
+
+    /// Tick or untick a family in "Change".
     public func toggling(_ c: FamilyChoice) -> ComposeDestination {
-        guard case .families(let list) = self else { return .families([FamilyTarget(c)]) }
-        if list.contains(where: { $0.choice == c }) {
-            let rest = list.filter { $0.choice != c }
-            return rest.isEmpty ? self : .families(rest)
+        var d = self
+        if families.contains(where: { $0.choice == c }) {
+            d.families.removeAll { $0.choice == c }
+        } else {
+            d.families.append(FamilyTarget(c))
         }
-        return .families(list + [FamilyTarget(c)])
+        return d
+    }
+
+    /// Tick or untick a frame in "Change".
+    public func toggling(frame c: FrameChoice) -> ComposeDestination {
+        var d = self
+        if frames.contains(c) { d.frames.removeAll { $0 == c } } else { d.frames.append(c) }
+        return d
     }
 
     /// The whole family, or one of its circles, for a ticked family.
     public func with(circle: String?, for c: FamilyChoice) -> ComposeDestination {
-        guard case .families(let list) = self else { return self }
-        return .families(list.map { $0.choice == c ? FamilyTarget(c, circleId: circle) : $0 })
+        var d = self
+        d.families = families.map { $0.choice == c ? FamilyTarget(c, circleId: circle) : $0 }
+        return d
+    }
+
+    /// The ticked family, with *Everyone* as the audience, through which `frame` gets the post anyway: the first of
+    /// them it shows. `shows` holds the ids of the families the frame shows (active subscriptions, on its server).
+    public func via(_ frame: FrameChoice, shows: Set<String>) -> FamilyChoice? {
+        families.first { $0.circleId == nil && $0.choice.account == frame.account && shows.contains($0.choice.feedId) }?.choice
+    }
+
+    /// Shown ticked in "Change": ticked, or reached through a ticked family (then greyed, "via {family}").
+    public func isTicked(_ frame: FrameChoice, shows: Set<String>) -> Bool {
+        frames.contains(frame) || via(frame, shows: shows) != nil
+    }
+
+    /// The frames sent to directly (`frame_ids`): ticked and not reached through a ticked family. `shows` holds the
+    /// families each frame shows; a frame missing from it counts as showing none.
+    public func directFrames(shows: [FrameChoice: Set<String>]) -> [FrameChoice] {
+        frames.filter { via($0, shows: shows[$0] ?? []) == nil }
     }
 }
 
@@ -213,6 +259,24 @@ public enum FamilyText {
         return frames == 0
             ? L("simple.compose.toFamilyNoFrames", ["family": family])
             : Lp("simple.compose.toFamily", count: frames, ["family": family])
+    }
+
+    /// A send to frames only: "Only to Oma's frame", or "Only to 2 frames".
+    public static func framesOnly(_ names: [String]) -> String {
+        if names.count == 1 { return L("simple.compose.frameOnly", ["frame": names[0]]) }
+        return Lp("simple.compose.framesOnly", count: names.count)
+    }
+
+    /// The hint under a frames-only row: not shared in a family.
+    public static func framesOnlyHint(count: Int) -> String {
+        count == 1 ? L("simple.compose.frameOnlyHint") : L("simple.compose.framesOnlyHint")
+    }
+
+    /// The families' text followed by the frames sent to besides them: "… and Oma's frame", "… and 2 other frames".
+    public static func withFrames(_ families: String, frames: [String]) -> String {
+        guard let first = frames.first else { return families }
+        let extra = frames.count == 1 ? L("simple.compose.andFrame", ["frame": first]) : Lp("simple.compose.andFrames", count: frames.count)
+        return families + " " + extra
     }
 
     /// "Posts · people · frames" counts of the profile header.
